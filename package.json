@@ -3,11 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
-  },
+  "dev": "next dev",
+  "build": "next build",
+  "start": "next start",
+  "lint": "eslint",
+  "seed": "tsx --env-file=.env.local src/scripts/seed.ts",
+  "verify:slots": "tsx --env-file=.env.local src/scripts/verify-slots.ts"
+},
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "jose": "^6.3.1",
@@ -27,6 +29,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }
