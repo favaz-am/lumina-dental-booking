@@ -1,11 +1,18 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { CalendarDays, Clock, ShieldCheck, Stethoscope } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { getAdminSession } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import { Booking } from "@/models/Booking";
 import { Service } from "@/models/Service";
+import { BusinessHours } from "@/models/BusinessHours";
 import { AdminLogoutButton } from "@/components/AdminLogoutButton";
+import { AdminDashboardClient } from "@/components/admin/AdminDashboardClient";
+import type {
+  AdminBooking,
+  AdminClinicHours,
+  AdminService,
+} from "@/components/admin/types";
 
 export const metadata: Metadata = {
   title: "Admin Dashboard",
@@ -23,13 +30,85 @@ export default async function AdminDashboardPage() {
 
   await connectDB();
 
-  const [totalBookings, pendingBookings, confirmedBookings, activeServices] =
-    await Promise.all([
-      Booking.countDocuments(),
-      Booking.countDocuments({ status: "PENDING" }),
-      Booking.countDocuments({ status: "CONFIRMED" }),
-      Service.countDocuments({ isActive: true }),
-    ]);
+  const [bookingDocs, serviceDocs, clinicDoc] = await Promise.all([
+    Booking.find().sort({ date: -1, startTime: -1, createdAt: -1 }).lean(),
+    Service.find().sort({ isActive: -1, category: 1, price: 1 }).lean(),
+    BusinessHours.findOne().lean(),
+  ]);
+
+  const initialBookings: AdminBooking[] = bookingDocs.map((b) => ({
+    _id: String(b._id),
+    bookingId: b.bookingId,
+    serviceSnapshot: {
+      name: b.serviceSnapshot.name,
+      slug: b.serviceSnapshot.slug,
+      duration: b.serviceSnapshot.duration,
+      price: b.serviceSnapshot.price,
+    },
+    patientName: b.patientName,
+    patientPhone: b.patientPhone,
+    patientEmail: b.patientEmail || "",
+    isNewPatient: b.isNewPatient,
+    date: b.date,
+    startTime: b.startTime,
+    endTime: b.endTime,
+    status: b.status,
+    notes: b.notes || "",
+    createdAt: b.createdAt.toISOString(),
+  }));
+
+  const initialServices: AdminService[] = serviceDocs.map((s) => ({
+    _id: String(s._id),
+    name: s.name,
+    slug: s.slug,
+    category: s.category,
+    description: s.description || "",
+    seoDescription: s.seoDescription || "",
+    duration: s.duration,
+    price: s.price,
+    isActive: s.isActive,
+  }));
+
+  const initialClinic: AdminClinicHours = clinicDoc
+    ? {
+        clinicName: clinicDoc.clinicName,
+        tagline: clinicDoc.tagline || "",
+        address: clinicDoc.address || "",
+        city: clinicDoc.city || "",
+        phone: clinicDoc.phone || "",
+        whatsappNumber: clinicDoc.whatsappNumber,
+        slotInterval: clinicDoc.slotInterval,
+        weeklySchedule: clinicDoc.weeklySchedule.map((d) => ({
+          dayOfWeek: d.dayOfWeek,
+          isOpen: d.isOpen,
+          openTime: d.openTime,
+          closeTime: d.closeTime,
+          breakStart: d.breakStart || "",
+          breakEnd: d.breakEnd || "",
+        })),
+        blockedDates: clinicDoc.blockedDates.map((b) => ({
+          date: b.date,
+          reason: b.reason || "Clinic Holiday",
+        })),
+      }
+    : {
+        clinicName: "Lumina Dental Care",
+        tagline: "Modern Preventive & Cosmetic Dentistry",
+        address: "",
+        city: "",
+        phone: "+91 98765 43210",
+        whatsappNumber: "919876543210",
+        slotInterval: 30,
+        weeklySchedule: [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+          dayOfWeek,
+          isOpen: dayOfWeek !== 0,
+          openTime: "09:00",
+          closeTime: "19:00",
+          breakStart: "13:00",
+          breakEnd: "14:00",
+        })),
+        blockedDates: [],
+      };
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
@@ -38,75 +117,26 @@ export default async function AdminDashboardPage() {
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Authenticated Session
+            Clinic Management Console
           </span>
           <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            Clinic Admin Dashboard
+            Admin Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Signed in as <strong className="text-slate-900">{session.name}</strong>{" "}
-            ({session.email})
+            Signed in as{" "}
+            <strong className="text-slate-900">{session.name}</strong> (
+            {session.email})
           </p>
         </div>
 
         <AdminLogoutButton />
       </div>
 
-      {/* Live Overview KPI Cards */}
-      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          {
-            label: "Total Bookings",
-            value: totalBookings,
-            icon: CalendarDays,
-            accent: "text-slate-900",
-          },
-          {
-            label: "Pending Review",
-            value: pendingBookings,
-            icon: Clock,
-            accent: "text-amber-600",
-          },
-          {
-            label: "Confirmed",
-            value: confirmedBookings,
-            icon: ShieldCheck,
-            accent: "text-teal-600",
-          },
-          {
-            label: "Active Treatments",
-            value: activeServices,
-            icon: Stethoscope,
-            accent: "text-indigo-600",
-          },
-        ].map((stat) => (
-          <div
-            key={stat.label}
-            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-          >
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
-                {stat.label}
-              </p>
-              <stat.icon className="h-4 w-4 text-slate-400" />
-            </div>
-            <p className={`mt-2 text-3xl font-extrabold ${stat.accent}`}>
-              {stat.value}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {/* Day 6 Placeholder Banner */}
-      <div className="mt-8 rounded-3xl border border-dashed border-slate-300 bg-white p-8 text-center">
-        <p className="text-sm font-bold text-slate-900">
-          JWT Auth & Route Protection Verified
-        </p>
-        <p className="mt-1 text-sm text-slate-600">
-          Next up (Day 6): Filterable Bookings Table, Service CRUD, and Clinic
-          Hours + Blocked Dates management will plug right into this workspace.
-        </p>
-      </div>
+      <AdminDashboardClient
+        initialBookings={initialBookings}
+        initialServices={initialServices}
+        initialClinic={initialClinic}
+      />
     </div>
   );
 }
